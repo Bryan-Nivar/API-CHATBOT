@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TERMINAL_SECURE_V2.5</title>
+    <style>
+        :root {
+            --neon-green: #00ff41; --neon-pink: #ff0055; --neon-blue: #00f2ff;
+            --bg-dark: #050505; --terminal-gray: #1a1a1a;
+        }
+        body {
+            background-color: var(--bg-dark); color: var(--neon-green);
+            font-family: 'Courier New', Courier, monospace; margin: 0;
+            display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+            text-shadow: 0 0 5px rgba(0, 255, 65, 0.5);
+        }
+        /* Efecto de líneas de monitor antiguo */
+        body::before {
+            content: " "; display: block; position: absolute; top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 100; background-size: 100% 2px, 3px 100%; pointer-events: none;
+        }
+        header { padding: 10px; border-bottom: 2px solid var(--neon-green); background: var(--terminal-gray); display: flex; justify-content: space-between; font-size: 0.8em; z-index: 10; align-items: center; }
+        #chat-window { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; scroll-behavior: smooth; }
+        .msg { max-width: 85%; padding: 15px; border: 1px solid; word-wrap: break-word; clip-path: polygon(0 0, 100% 0, 100% 80%, 95% 100%, 0 100%); }
+        .user-msg { align-self: flex-end; background: rgba(0, 242, 255, 0.1); border-color: var(--neon-blue); color: var(--neon-blue); }
+        .ai-msg { align-self: flex-start; background: rgba(0, 255, 65, 0.05); border-color: var(--neon-green); }
+        #preview-container { display: none; padding: 10px; text-align: center; border-top: 1px solid var(--neon-pink); background: rgba(255, 0, 85, 0.05); }
+        #img-preview { max-width: 150px; border: 1px solid var(--neon-pink); }
+        .input-area { background: var(--terminal-gray); padding: 20px; border-top: 2px solid var(--neon-green); display: flex; gap: 10px; z-index: 10; }
+        input[type="text"] { flex: 1; background: black; border: 1px solid var(--neon-green); color: var(--neon-green); padding: 12px; outline: none; font-family: 'Courier New'; }
+        button { background: var(--neon-green); color: black; border: none; padding: 12px 20px; font-weight: bold; cursor: pointer; }
+        .settings-btn { background: transparent; color: var(--neon-green); border: 1px solid var(--neon-green); padding: 5px 10px; font-size: 0.7em; }
+        .upload-btn { background: transparent; border: 1px solid var(--neon-pink); color: var(--neon-pink); }
+        #file-input { display: none; }
+        .loading { animation: blink 0.8s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+    <header>
+        <span>STATUS: SECURE_LINK</span>
+        <span>CORE: GEMINI-2.5-FLASH</span>
+        <button class="settings-btn" onclick="resetKey()">RE-KEY</button>
+    </header>
+    
+    <div id="chat-window">
+        <div class="msg ai-msg">SISTEMA INICIALIZADO. Esperando autenticación local...</div>
+    </div>
+
+    <div id="preview-container">
+        <img id="img-preview" src="">
+        <button onclick="clearImage()" style="background:var(--neon-pink); color:white; scale:0.7;">CANCELAR SCAN</button>
+    </div>
+
+    <div class="input-area">
+        <button class="upload-btn" onclick="document.getElementById('file-input').click()">IMG</button>
+        <input type="file" id="file-input" accept="image/*" onchange="previewImage(event)">
+        <input type="text" id="user-prompt" placeholder="Esperando llave..." disabled autocomplete="off" onkeypress="if(event.key === 'Enter') startProcess()">
+        <button id="exec-btn" onclick="startProcess()" disabled>EXEC</button>
+    </div>
+
+    <script>
+        // LA LLAVE NUNCA SE ESCRIBE AQUÍ
+        let API_KEY = ""; 
+        let currentImageData = null;
+        let currentMimeType = null;
+
+        // LÓGICA DE PERSISTENCIA PROFESIONAL
+        window.onload = () => {
+            const savedKey = localStorage.getItem('gemini_access_token');
+            if (savedKey) {
+                API_KEY = savedKey;
+                unlockTerminal();
+                appendChat("Enlace encriptado recuperado. Terminal lista.", "ai");
+            } else {
+                requestKey();
+            }
+        };
+
+        function requestKey() {
+            const userKey = prompt("SISTEMA BLOQUEADO: Introduce tu Gemini API Key:");
+            if (userKey && userKey.trim().length > 10) {
+                API_KEY = userKey.trim();
+                localStorage.setItem('gemini_access_token', API_KEY);
+                unlockTerminal();
+                location.reload();
+            } else {
+                appendChat("ERROR: Acceso denegado. Se requiere API Key válida.", "ai");
+            }
+        }
+
+        function unlockTerminal() {
+            document.getElementById('user-prompt').disabled = false;
+            document.getElementById('user-prompt').placeholder = "Ingrese comando...";
+            document.getElementById('exec-btn').disabled = false;
+        }
+
+        function resetKey() {
+            if(confirm("¿Deseas eliminar la API Key de este navegador?")) {
+                localStorage.removeItem('gemini_access_token');
+                location.reload();
+            }
+        }
+
+        // LÓGICA DE IMAGEN Y CHAT
+        function previewImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            currentMimeType = file.type;
+            const reader = new FileReader();
+            reader.onload = e => {
+                document.getElementById('img-preview').src = e.target.result;
+                document.getElementById('preview-container').style.display = 'block';
+                currentImageData = e.target.result.split(',')[1];
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearImage() {
+            currentImageData = null;
+            document.getElementById('preview-container').style.display = 'none';
+            document.getElementById('file-input').value = "";
+        }
+
+        function appendChat(text, type) {
+            const win = document.getElementById('chat-window');
+            const div = document.createElement('div');
+            div.className = `msg ${type}-msg`;
+            div.innerText = text;
+            win.appendChild(div);
+            win.scrollTop = win.scrollHeight;
+            return div;
+        }
+
+        async function startProcess() {
+            const input = document.getElementById('user-prompt');
+            const prompt = input.value.trim();
+            if (!prompt && !currentImageData) return;
+
+            appendChat(prompt || "[DATOS_IMAGEN]", 'user');
+            input.value = '';
+            const loader = appendChat("CONECTANDO CON EL NÚCLEO...", 'ai');
+            loader.classList.add('loading');
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`;
+            
+            const payload = {
+                contents: [{ parts: [] }]
+            };
+
+            if (prompt) payload.contents[0].parts.push({ text: prompt });
+            if (currentImageData) {
+                if (!prompt) payload.contents[0].parts.push({ text: "Analiza esta imagen." });
+                payload.contents[0].parts.push({
+                    inline_data: { mime_type: currentMimeType, data: currentImageData }
+                });
+            }
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const data = await response.json();
+                loader.remove();
+
+                if (data.error) {
+                    appendChat("FALLO: " + data.error.message, 'ai');
+                    if(data.error.status === "UNAUTHENTICATED") resetKey();
+                } else if (data.candidates && data.candidates[0].content) {
+                    appendChat(data.candidates[0].content.parts[0].text, 'ai');
+                }
+                clearImage();
+            } catch (err) {
+                loader.remove();
+                appendChat("ERROR CRÍTICO DE ENLACE.", 'ai');
+            }
+        }
+    </script>
+</body>
+</html>
